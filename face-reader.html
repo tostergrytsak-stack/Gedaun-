@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>СКАНЕР ДУШІ</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Bebas+Neue&family=IBM+Plex+Mono:wght@300;400&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --green: #00ff88;
+  --green-dim: #00ff8844;
+  --green-faint: #00ff8811;
+  --bg: #020a04;
+  --text: #c8ffd4;
+  --warn: #ff4466;
+  --grid: #00ff8808;
+}
+
+body {
+  background: var(--bg);
+  color: var(--green);
+  font-family: 'IBM Plex Mono', monospace;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+/* CRT scanlines */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.08) 2px,
+    rgba(0,0,0,0.08) 4px
+  );
+  pointer-events: none;
+  z-index: 100;
+}
+
+/* Grid background */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.container {
+  position: relative;
+  z-index: 10;
+  width: min(900px, 96vw);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  padding: 1rem;
+}
+
+/* Header */
+.header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--green-dim);
+  padding-bottom: 0.8rem;
+  animation: fadeIn 0.5s ease forwards;
+}
+
+.title {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: clamp(1.8rem, 5vw, 3rem);
+  letter-spacing: 0.2em;
+  color: var(--green);
+  text-shadow: 0 0 20px var(--green), 0 0 40px var(--green-dim);
+}
+
+.title span { color: var(--warn); text-shadow: 0 0 20px var(--warn); }
+
+.sys-info {
+  text-align: right;
+  font-size: 0.6rem;
+  color: var(--green-dim);
+  line-height: 1.8;
+}
+
+.blink { animation: blink 1s step-end infinite; }
+
+/* Camera panel */
+.cam-panel {
+  position: relative;
+  aspect-ratio: 4/3;
+  background: #000;
+  border: 1px solid var(--green-dim);
+  overflow: hidden;
+}
+
+.cam-panel::before,
+.cam-panel::after {
+  content: '';
+  position: absolute;
+  width: 20px; height: 20px;
+  z-index: 5;
+}
+.cam-panel::before { top: 8px; left: 8px; border-top: 2px solid var(--green); border-left: 2px solid var(--green); }
+.cam-panel::after  { bottom: 8px; right: 8px; border-bottom: 2px solid var(--green); border-right: 2px solid var(--green); }
+
+.corner-tr, .corner-bl {
+  position: absolute;
+  width: 20px; height: 20px;
+  z-index: 5;
+}
+.corner-tr { top: 8px; right: 8px; border-top: 2px solid var(--green); border-right: 2px solid var(--green); }
+.corner-bl { bottom: 8px; left: 8px; border-bottom: 2px solid var(--green); border-left: 2px solid var(--green); }
+
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  opacity: 0.85;
+}
+
+canvas { display: none; }
+
+/* Scan line animation */
+.scanline {
+  position: absolute;
+  left: 0; right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--green), transparent);
+  opacity: 0;
+  z-index: 4;
+  top: 0;
+}
+.scanline.active {
+  opacity: 0.7;
+  animation: scan 1.8s ease-in-out;
+}
+
+.cam-label {
+  position: absolute;
+  bottom: 0; left: 0; right: 0;
+  background: linear-gradient(transparent, rgba(0,0,0,0.8));
+  padding: 1rem 0.8rem 0.5rem;
+  font-size: 0.55rem;
+  letter-spacing: 0.15em;
+  color: var(--green-dim);
+  z-index: 5;
+}
+
+.rec-dot {
+  display: inline-block;
+  width: 6px; height: 6px;
+  background: var(--warn);
+  border-radius: 50%;
+  margin-right: 0.4rem;
+  animation: blink 1.2s ease infinite;
+}
+
+/* Scan button */
+.scan-btn {
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  padding: 0.8rem 2rem;
+  cursor: pointer;
+  z-index: 6;
+  text-shadow: 0 0 10px var(--green);
+  box-shadow: 0 0 20px var(--green-dim), inset 0 0 20px var(--green-faint);
+  transition: all 0.2s;
+  display: none;
+}
+.scan-btn:hover {
+  background: var(--green-faint);
+  box-shadow: 0 0 40px var(--green-dim), inset 0 0 40px var(--green-dim);
+}
+.scan-btn.visible { display: block; }
+
+/* No camera placeholder */
+.no-cam {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  z-index: 6;
+}
+.no-cam .icon { font-size: 3rem; opacity: 0.3; }
+.no-cam p { font-size: 0.65rem; text-align: center; opacity: 0.4; line-height: 1.8; }
+
+/* Start button */
+.start-btn {
+  background: transparent;
+  border: 1px solid var(--green);
+  color: var(--green);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.15em;
+  padding: 0.6rem 1.5rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.start-btn:hover { background: var(--green-faint); }
+
+/* Analysis panel */
+.analysis-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  font-size: 0.7rem;
+}
+
+.panel-block {
+  border: 1px solid var(--green-dim);
+  padding: 0.8rem;
+  position: relative;
+}
+
+.panel-block .block-title {
+  font-size: 0.55rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--green-dim);
+  margin-bottom: 0.6rem;
+  font-family: 'Share Tech Mono', monospace;
+}
+
+/* Status bars */
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+.bar-label { width: 90px; font-size: 0.6rem; color: var(--text); opacity: 0.6; flex-shrink: 0; }
+.bar-track { flex: 1; height: 6px; background: var(--green-faint); border: 1px solid var(--green-dim); }
+.bar-fill  { height: 100%; background: var(--green); transition: width 1.2s cubic-bezier(.4,0,.2,1); box-shadow: 0 0 6px var(--green); width: 0%; }
+.bar-val   { width: 30px; text-align: right; font-size: 0.6rem; }
+
+/* Main reading */
+.main-reading {
+  font-family: 'Bebas Neue', sans-serif;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  letter-spacing: 0.1em;
+  color: var(--green);
+  text-shadow: 0 0 15px var(--green);
+  min-height: 2.5rem;
+  line-height: 1.1;
+}
+
+.insight-text {
+  font-size: 0.65rem;
+  line-height: 1.8;
+  color: var(--text);
+  opacity: 0.7;
+  min-height: 4rem;
+  font-style: italic;
+}
+
+.loading-line {
+  overflow: hidden;
+  white-space: nowrap;
+}
+.loading-line::after {
+  content: '▋';
+  animation: blink 0.6s step-end infinite;
+}
+
+/* Log */
+.log-block {
+  grid-column: 1 / -1;
+  border: 1px solid var(--green-dim);
+  padding: 0.6rem 0.8rem;
+  font-size: 0.58rem;
+  color: var(--green-dim);
+  max-height: 60px;
+  overflow: hidden;
+  font-family: 'Share Tech Mono', monospace;
+  letter-spacing: 0.05em;
+}
+
+.log-line { line-height: 1.7; }
+.log-line.active { color: var(--green); }
+
+/* Progress ring */
+.progress-wrap {
+  text-align: center;
+  padding: 0.5rem;
+}
+.progress-label {
+  font-size: 0.55rem;
+  color: var(--green-dim);
+  letter-spacing: 0.15em;
+  margin-top: 0.3rem;
+}
+
+/* Animations */
+@keyframes blink {
+  0%,100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+@keyframes scan {
+  0%   { top: 0; opacity: 0.7; }
+  90%  { top: calc(100% - 2px); opacity: 0.7; }
+  100% { top: calc(100% - 2px); opacity: 0; }
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes glitch {
+  0%,100% { transform: translate(0); }
+  20%  { transform: translate(-2px, 1px); }
+  40%  { transform: translate(2px, -1px); }
+  60%  { transform: translate(-1px, 2px); }
+  80%  { transform: translate(1px, -2px); }
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+  <div class="header">
+    <div class="title">СКАНЕР <span>ДУШІ</span></div>
+    <div class="sys-info">
+      <div>SYS v2.4.1 <span class="blink">●</span></div>
+      <div id="clock">00:00:00</div>
+      <div>НЕЙРО-АНАЛІЗ</div>
+    </div>
+  </div>
+
+  <!-- Camera -->
+  <div class="cam-panel" id="camPanel">
+    <div class="corner-tr"></div>
+    <div class="corner-bl"></div>
+    <div class="scanline" id="scanline"></div>
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="canvas"></canvas>
+
+    <div class="no-cam" id="noCam">
+      <div class="icon">⬡</div>
+      <p>КАМЕРА НЕ АКТИВОВАНА<br>ДОЗВОЛЬ ДОСТУП ДО КАМЕРИ</p>
+      <button class="start-btn" id="startBtn">▶ АКТИВУВАТИ</button>
+    </div>
+
+    <button class="scan-btn" id="scanBtn">⬡ СКАНУВАТИ</button>
+
+    <div class="cam-label">
+      <span class="rec-dot"></span>
+      <span id="camStatus">ОЧІКУВАННЯ СИГНАЛУ...</span>
+    </div>
+  </div>
+
+  <!-- Analysis -->
+  <div class="analysis-panel">
+
+    <div class="panel-block">
+      <div class="block-title">▸ ЕМОЦІЙНИЙ СТАН</div>
+      <div class="main-reading" id="emotionMain">—</div>
+    </div>
+
+    <div class="panel-block">
+      <div class="block-title">▸ ПАРАМЕТРИ</div>
+      <div class="bar-row">
+        <span class="bar-label">ЕНЕРГІЯ</span>
+        <div class="bar-track"><div class="bar-fill" id="bar0"></div></div>
+        <span class="bar-val" id="val0">—</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">НАСТРІЙ</span>
+        <div class="bar-track"><div class="bar-fill" id="bar1"></div></div>
+        <span class="bar-val" id="val1">—</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">НАПРУГА</span>
+        <div class="bar-track"><div class="bar-fill" id="bar2"></div></div>
+        <span class="bar-val" id="val2">—</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">ВІДКРИТІСТЬ</span>
+        <div class="bar-track"><div class="bar-fill" id="bar3"></div></div>
+        <span class="bar-val" id="val3">—</span>
+      </div>
+    </div>
+
+    <div class="panel-block">
+      <div class="block-title">▸ ПСИХО-ПРОФІЛЬ</div>
+      <div class="insight-text" id="insightText">Наведи камеру на себе і натисни СКАНУВАТИ</div>
+    </div>
+
+  </div>
+
+  <div class="log-block" id="logBlock">
+    <div class="log-line">[ SYS ] Система готова до аналізу...</div>
+  </div>
+
+</div>
+
+<script>
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const startBtn = document.getElementById('startBtn');
+const scanBtn = document.getElementById('scanBtn');
+const noCam = document.getElementById('noCam');
+const camStatus = document.getElementById('camStatus');
+const scanline = document.getElementById('scanline');
+const logBlock = document.getElementById('logBlock');
+
+let stream = null;
+let scanning = false;
+
+// Clock
+setInterval(() => {
+  document.getElementById('clock').textContent =
+    new Date().toLocaleTimeString('uk-UA', {hour12: false});
+}, 1000);
+
+// Log
+function log(msg, active = false) {
+  const el = document.createElement('div');
+  el.className = 'log-line' + (active ? ' active' : '');
+  el.textContent = `[ ${new Date().toLocaleTimeString('uk-UA',{hour12:false})} ] ${msg}`;
+  logBlock.innerHTML = '';
+  logBlock.appendChild(el);
+}
+
+startBtn.addEventListener('click', startCamera);
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = stream;
+    noCam.style.display = 'none';
+    scanBtn.classList.add('visible');
+    camStatus.textContent = 'ПОТІК АКТИВНИЙ — ГОТОВО ДО СКАНУВАННЯ';
+    log('Камера підключена. Натисни СКАНУВАТИ.', true);
+  } catch(e) {
+    log('ПОМИЛКА: ' + e.message);
+    noCam.querySelector('p').innerHTML = 'ДОСТУП ЗАБОРОНЕНО<br>Дозволь камеру в браузері';
+  }
+}
+
+scanBtn.addEventListener('click', doScan);
+
+async function doScan() {
+  if (scanning) return;
+  scanning = true;
+  scanBtn.textContent = '⬡ АНАЛІЗ...';
+  scanBtn.style.opacity = '0.4';
+
+  // Trigger scan line
+  scanline.classList.remove('active');
+  void scanline.offsetWidth;
+  scanline.classList.add('active');
+
+  camStatus.textContent = 'ЗАХОПЛЕННЯ КАДРУ...';
+  log('Знімаю кадр...', true);
+
+  // Capture frame
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+  ctx.restore();
+
+  const imageData = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+
+  // Reset UI
+  document.getElementById('emotionMain').textContent = '...';
+  document.getElementById('insightText').innerHTML = '<span class="loading-line">НЕЙРОСІТЬ АНАЛІЗУЄ</span>';
+  ['bar0','bar1','bar2','bar3'].forEach(id => {
+    document.getElementById(id).style.width = '0%';
+  });
+  ['val0','val1','val2','val3'].forEach(id => {
+    document.getElementById(id).textContent = '...';
+  });
+
+  camStatus.textContent = 'ПЕРЕДАЧА В НЕЙРОСІТЬ...';
+  log('Відправляю зображення на аналіз...', true);
+
+  try {
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "claude-sonnet-4-20250514",
+        max_tokens: 1000,
+        system: `Ти — детектор емоцій і психологічного стану людини. Аналізуєш фото обличчя і відповідаєш ТІЛЬКИ JSON без жодного тексту навколо.
+
+Формат відповіді (строго JSON):
+{
+  "emotion": "НАЗВА ЕМОЦІЇ ВЕЛИКИМИ ЛІТЕРАМИ (1-2 слова, українською)",
+  "energy": 72,
+  "mood": 65,
+  "tension": 30,
+  "openness": 80,
+  "insight": "2-3 речення про психологічний стан цієї людини прямо зараз — глибоко, влучно, як справжній психолог. Звертайся на 'ти'. Українською."
+}
+
+Де energy, mood, tension, openness — числа від 0 до 100.
+Якщо обличчя не видно — emotion: "ОБЛИЧЧЯ НЕ ВИЯВЛЕНО", всі числа 0, insight: "Сканер не бачить обличчя."`,
+        messages: [{
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: imageData } },
+            { type: "text", text: "Проаналізуй цю людину." }
+          ]
+        }]
+      })
+    });
+
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+    const data = await response.json();
+    const raw = data.content.map(b => b.text || '').join('').trim();
+
+    let result;
+    try {
+      const clean = raw.replace(/```json|```/g, '').trim();
+      result = JSON.parse(clean);
+    } catch {
+      throw new Error('Не вдалося розпарсити відповідь');
+    }
+
+    // Animate results
+    camStatus.textContent = 'АНАЛІЗ ЗАВЕРШЕНО';
+    log('Результат отримано!', true);
+
+    document.getElementById('emotionMain').textContent = result.emotion || '???';
+    document.getElementById('insightText').textContent = result.insight || '';
+
+    const bars = ['energy','mood','tension','openness'];
+    const ids = ['bar0','bar1','bar2','bar3'];
+    const vals = ['val0','val1','val2','val3'];
+
+    bars.forEach((key, i) => {
+      const v = Math.min(100, Math.max(0, result[key] || 0));
+      setTimeout(() => {
+        document.getElementById(ids[i]).style.width = v + '%';
+        document.getElementById(vals[i]).textContent = v + '%';
+      }, i * 180);
+    });
+
+  } catch(err) {
+    log('ПОМИЛКА: ' + err.message);
+    document.getElementById('emotionMain').textContent = 'ПОМИЛКА';
+    document.getElementById('insightText').textContent = 'Не вдалося проаналізувати. Перевір з\'єднання.';
+    camStatus.textContent = 'ПОМИЛКА АНАЛІЗУ';
+  }
+
+  scanning = false;
+  scanBtn.textContent = '⬡ СКАНУВАТИ';
+  scanBtn.style.opacity = '1';
+}
+</script>
+</body>
+</html>
